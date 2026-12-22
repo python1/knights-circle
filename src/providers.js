@@ -56,8 +56,9 @@ async function customCatalog(p,key,signal,fetcher){
   const wrong=`This address answered, but not with a model list. Check the base URL (${p.base}). It usually ends in /v1.`;let data;
   try{data=await(await request(p.base+'/models',{headers:p.headers,signal},fetcher)).json();}
   catch(e){if(e.status===404||e instanceof SyntaxError)throw Object.assign(new Error(wrong),{status:e.status||200});if([401,403].includes(e.status)&&!key?.trim())throw Object.assign(new Error(`This server needs an API key. Enter it and fetch again. (HTTP ${e.status})`),{status:e.status});throw e;}
-  if(!Array.isArray(data?.data))throw Object.assign(new Error(wrong),{status:200});
-  return data.data.filter(m=>typeof m?.id==='string'&&m.id).map(m=>({id:m.id,name:m.id,free:isLocal(p.id),chat:chatModel(p.id,m)})).sort((a,b)=>a.id.localeCompare(b.id));
+  // Together AI returns the list itself, not wrapped in data.
+  const rows=Array.isArray(data)?data:data?.data;if(!Array.isArray(rows))throw Object.assign(new Error(wrong),{status:200});
+  return rows.filter(m=>typeof m?.id==='string'&&m.id).map(m=>({id:m.id,name:m.id,free:isLocal(p.id),chat:chatModel(p.id,m)&&!/^(embedding|image|audio|video|moderation|rerank|transcribe)$/.test(m.type)})).sort((a,b)=>a.id.localeCompare(b.id));
 }
 export async function listModels(id,key,signal,fetcher=fetch){
   const p=config(id,key);if(isCustom(id))return customCatalog(p,key,signal,fetcher);const result=[];let next='';
@@ -106,22 +107,26 @@ export function reasoningControl(info){
   if(r.mandatory===false)return {enabled:false};
   return {effort:Array.isArray(r.supported_efforts)?r.supported_efforts.filter(e=>e!=='none').at(-1)||'low':'low'};
 }
+// Mistral's reasoning models send content as a list: {type:'thinking',thinking:[{type:'text',text}]} and {type:'text',text}.
+function chunkText(parts,type){return Array.isArray(parts)?parts.filter(c=>c?.type===type).map(c=>type==='text'?c.text||'':typeof c.thinking==='string'?c.thinking:chunkText(c.thinking,'text')||'').join(''):undefined;}
 export async function* generate({provider:id,key,model,messages,system='',signal,maxTokens=256,info},fetcher=fetch){
   if(!model)throw new Error('Choose a model.');
   const p=config(id,key);let path='/chat/completions',body={model,messages:[...(system?[{role:'system',content:system}]:[]),...messages],stream:true};
   if(id==='anthropic'){path='/messages';body={model,system,messages,max_tokens:maxTokens,stream:true};}
   else if(id==='google'){path=`/models/${encodeURIComponent(model)}:streamGenerateContent?alt=sse`;body={systemInstruction:{parts:[{text:system||'Respond helpfully.'}]},contents:messages.map(m=>({role:m.role==='assistant'?'model':'user',parts:[{text:m.content}]})),generationConfig:{maxOutputTokens:maxTokens}};}
   else if(id==='ollama'){path='/api/chat';body.options={num_predict:maxTokens};if(await ollamaThinks(p,model,signal,fetcher))body.think=false;}
-  else {body[id==='openai'?'max_completion_tokens':'max_tokens']=maxTokens;body.stream_options={include_usage:true};if(id==='openrouter'){const reasoning=reasoningControl(info);if(reasoning)body.reasoning=reasoning;}}
+  else {body[id==='openai'?'max_completion_tokens':'max_tokens']=maxTokens;// Mistral reports usage in its last chunk without being asked, so stream_options isn't sent to it.
+    if(!(isCustom(id)&&new URL(p.base).hostname==='api.mistral.ai'))body.stream_options={include_usage:true};if(id==='openrouter'){const reasoning=reasoningControl(info);if(reasoning)body.reasoning=reasoning;}}
   const free=!!info?.free&&!isLocal(id);let response,said=false;
   try{response=await request(p.base+path,{method:'POST',headers:p.headers,body:JSON.stringify(body),signal},fetcher);}catch(e){if(free&&e.status===429)throw Object.assign(new Error(FREE_BUSY),{status:429});throw e;}
   let terminal=false;
   for await(const data of records(response.body,id==='ollama')){
     if(data.__done||data.type==='message_stop'||data.done||data.choices?.some(c=>c.finish_reason)||data.candidates?.some(c=>c.finishReason))terminal=true;
     if(data.error||data.type==='error')throw new Error(free&&[data.error?.code,data.error?.status].includes(429)?FREE_BUSY:'The provider stopped this reply with an error. Try again or pick another model.');
-    const text=id==='anthropic'?data.delta?.text:id==='google'?data.candidates?.[0]?.content?.parts?.filter(p=>!p.thought).map(p=>p.text||'').join(''):id==='ollama'?data.message?.content:data.choices?.[0]?.delta?.content;
+    const parts=data.choices?.[0]?.delta?.content;
+    const text=id==='anthropic'?data.delta?.text:id==='google'?data.candidates?.[0]?.content?.parts?.filter(p=>!p.thought).map(p=>p.text||'').join(''):id==='ollama'?data.message?.content:typeof parts==='string'?parts:chunkText(parts,'text');
     const usage=id==='google'?data.usageMetadata:id==='ollama'&&data.done?{input_tokens:data.prompt_eval_count,output_tokens:data.eval_count}:data.usage||data.message?.usage;
-    const reasoning=id==='ollama'?data.message?.thinking:id==='openrouter'?data.choices?.[0]?.delta?.reasoning:isCustom(id)?data.choices?.[0]?.delta?.reasoning_content||data.choices?.[0]?.delta?.reasoning:undefined;
+    const reasoning=id==='ollama'?data.message?.thinking:id==='openrouter'?data.choices?.[0]?.delta?.reasoning:isCustom(id)?data.choices?.[0]?.delta?.reasoning_content||data.choices?.[0]?.delta?.reasoning||chunkText(parts,'thinking'):undefined;
     if(reasoning||text)said=true;if(reasoning)yield {reasoning};if(text)yield {text};if(usage&&Object.values(usage).some(v=>v!==undefined))yield {usage};
   }
   if(free&&!said)throw new Error(FREE_BUSY);

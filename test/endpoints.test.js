@@ -1,5 +1,5 @@
 import {test} from 'node:test';import assert from 'node:assert/strict';import {readFileSync} from 'node:fs';
-import {normalizeBase,endpointId,endpointBase,isCustom,isLocal,loadEndpoints,saveEndpoint,removeEndpoint,endpointName,endpointGuide,endpointsKey} from '../src/endpoints.js';
+import {normalizeBase,endpointId,endpointBase,isCustom,isLocal,loadEndpoints,saveEndpoint,removeEndpoint,endpointName,endpointGuide,endpointsKey,HOSTED} from '../src/endpoints.js';
 import {listModels,generate,providerName} from '../src/providers.js';
 const storage=()=>{const data=new Map();return {data,getItem:k=>data.get(k)??null,setItem:(k,v)=>data.set(k,v)};};
 const LOCAL='custom:http://localhost:1337/v1',REMOTE='custom:https://llm.example.com/v1';
@@ -39,4 +39,18 @@ test('each connection problem has its own steps',()=>{for(const [p,why] of [['of
 test('the CSP reaches this computer and the fixed providers only, the same in development and production',()=>{
   const csp=t=>t.match(/default-src 'none';[^"]*frame-ancestors 'none'/)[0],read=f=>readFileSync(new URL('../'+f,import.meta.url),'utf8'),prod=csp(read('vercel.json'));
   assert.equal(csp(read('server.mjs')),prod);const connect=prod.match(/connect-src ([^;]*)/)[1].split(' ');for(const s of ['http://localhost:*','http://127.0.0.1:*'])assert.ok(connect.includes(s),s);
-  for(const s of ['http:','https:','*'])assert.ok(!connect.includes(s),s);assert.match(prod,/script-src 'self';/);assert.match(prod,/form-action 'self'/);});
+  assert.deepEqual(connect.filter(s=>s.startsWith('https://')).sort(),['https://api.openai.com','https://api.anthropic.com','https://api.x.ai','https://generativelanguage.googleapis.com','https://openrouter.ai',...Object.keys(HOSTED).map(h=>'https://'+h)].sort());for(const s of ['http:','https:','*'])assert.ok(!connect.includes(s),s);assert.match(prod,/script-src 'self';/);assert.match(prod,/form-action 'self'/);});
+test('the five hosted services are allowed by exact name, over https, at their own API path, and count as paid',async()=>{
+  assert.deepEqual(Object.keys(HOSTED),['api.groq.com','api.deepseek.com','api.together.xyz','api.mistral.ai','api.fireworks.ai']);
+  for(const [host,{path,name}] of Object.entries(HOSTED)){const base=`https://${host}${path}`;for(const typed of [host,`https://${host}/`,`https://${host}/v1`,base,`${base}/chat/completions`])assert.equal(normalizeBase(typed),base,typed);
+    assert.equal(isLocal(endpointId(host)),false);const s=storage();assert.equal(saveEndpoint({base:host},s).name,name);assert.equal(loadEndpoints(s)[0].base,base);
+    const [m]=await listModels(endpointId(host),'k',undefined,async(url,init)=>{assert.equal(url,base+'/models');assert.equal(init.headers.Authorization,'Bearer k');return Response.json({data:[{id:'m'}]});});assert.equal(m.free,false);
+    for(const bad of [`http://${host}/v1`,`https://${host}:8443/v1`])assert.throws(()=>normalizeBase(bad),/with no port/,bad);
+    for(const bad of [`https://${host}.evil.example/v1`,`https://evil.${host}/v1`,`https://evil.example/${host}`])assert.throws(()=>normalizeBase(bad),/work only for/,bad);}
+  for(const bad of ['https://groq.com/v1','https://api.together.ai/v1','https://constructor/v1'])assert.throws(()=>normalizeBase(bad),/work only for/,bad);
+  assert.match(endpointGuide('refused','https://api.groq.com/openai/v1','https://site.example').title,/Couldn’t reach api\.groq\.com/);});
+test('Together’s bare model list is read, and its non-chat types are marked',async()=>{const models=await listModels('custom:https://api.together.xyz/v1','k',undefined,async()=>Response.json([{id:'a',type:'chat'},{id:'b',type:'image'}]));assert.deepEqual(models.map(m=>[m.id,m.chat]),[['a',true],['b',false]]);});
+test('Mistral gets no stream_options, and its thinking lists are split from the answer',async()=>{const bodies=[],reply=()=>sse([{choices:[{delta:{content:[{type:'thinking',thinking:[{type:'text',text:'hmm'}]}]}}]},{choices:[{delta:{content:[{type:'text',text:'Hi'}]}}]},{choices:[{delta:{content:' there'},finish_reason:'stop'}],usage:{prompt_tokens:1,completion_tokens:2}}]);
+  const ask=provider=>drain({provider,key:'k'},async(url,init)=>{bodies.push(JSON.parse(init.body));return reply();});
+  assert.deepEqual(await ask('custom:https://api.mistral.ai/v1'),[{reasoning:'hmm'},{text:'Hi'},{text:' there'},{usage:{prompt_tokens:1,completion_tokens:2}}]);await ask('custom:https://api.groq.com/openai/v1');
+  assert.equal('stream_options' in bodies[0],false);assert.deepEqual(bodies[1].stream_options,{include_usage:true});});
