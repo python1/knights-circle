@@ -4,7 +4,7 @@ import {mountChat} from './chat-ui.js';
 import {mountAgents} from './agents-ui.js';
 import {loadAgents} from './agents.js';
 import {providers,providerName,listModels,generate,probe,probeOllama,modelLabel,pickDefault} from './providers.js';
-import {isCustom,isLocal,isLoopback,endpointId,endpointBase,loadEndpoints,saveEndpoint,removeEndpoint,endpointGuide} from './endpoints.js';
+import {isCustom,isLocal,endpointId,endpointBase,loadEndpoints,saveEndpoint,removeEndpoint,endpointGuide} from './endpoints.js';
 import {ollamaGuide,platforms,detectPlatform,detectBrowser,localNetworkPermission} from './ollama-guide.js';
 import {renderMarkdown} from './markdown.js';
 import {openModal} from './dialog.js';
@@ -36,7 +36,7 @@ function render(){
   renderStatus();
   $('#count').textContent=String(catalogs.size);$('#count-help').textContent=catalogs.size?`${catalogs.size} provider${catalogs.size===1?'':'s'} connected`:'No providers connected yet';$('#count').setAttribute('aria-label',$('#count-help').textContent);$('#providers').replaceChildren();
   // The last card adds a custom endpoint; each one added gets its own card.
-  const cards=[...providers,...loadEndpoints().map(e=>({...e,icon:'custom',initial:'{ }',description:e.base})),{id:'custom',icon:'custom',name:'Custom endpoint',initial:'+',description:'Any OpenAI-compatible server: Atomic Chat, LM Studio, llama.cpp, Jan…',add:true}];
+  const cards=[...providers,...loadEndpoints().map(e=>({...e,icon:'custom',initial:'{ }',description:e.base})),{id:'custom',icon:'custom',name:'Custom endpoint',initial:'+',description:'Any OpenAI-compatible server on this computer: Atomic Chat, LM Studio, llama.cpp, Jan…',add:true}];
   for(const p of cards){const card=document.createElement('article'),connected=catalogs.has(p.id),count=catalogs.get(p.id)?.length||0;card.className=connected?'provider-card is-connected':'provider-card';
     const top=document.createElement('div');top.className='card-top';
     const icon=document.createElement('span');icon.className=`provider-icon ${p.icon||p.id}`;icon.textContent=p.initial;
@@ -55,8 +55,8 @@ $('#guide-platform').onchange=()=>showGuide(guideProblem);
 // A blocked request and a stopped server look the same to the page, so check the browser's own rules before probing.
 const browser=detectBrowser();
 async function diagnoseOllama(){if(browser==='safari'&&location.protocol==='https:')return 'safari';if(browser==='chromium'&&await localNetworkPermission()==='denied')return 'blocked';return probeOllama();}
-// The same checks for a custom endpoint; only an http address on this computer meets the browser's local rules.
-async function diagnoseEndpoint(base){const local=isLoopback(base);if(local&&browser==='safari'&&location.protocol==='https:'&&base.startsWith('http:'))return 'safari';if(local&&browser==='chromium'&&await localNetworkPermission()==='denied')return 'blocked';return probe(base+'/models');}
+// The same checks for a custom endpoint, which is always on this computer.
+async function diagnoseEndpoint(base){if(browser==='safari'&&location.protocol==='https:'&&base.startsWith('http:'))return 'safari';if(browser==='chromium'&&await localNetworkPermission()==='denied')return 'blocked';return probe(base+'/models');}
 function keyLink(){const p=providers.find(p=>p.id===selected);$('#key-link').hidden=!p?.keyUrl||keys.has(selected)||!!$('#api-key').value;if(p?.keyUrl){$('#key-url').href=p.keyUrl;$('#key-url').textContent=`Get an API key from ${p.name}`;}}
 function connectedState(){$('#disconnect').disabled=!!controller||!(keys.has(selected)||catalogs.has(selected)||isCustom(selected));}
 // A custom endpoint's own fields. Its address is fixed once added (a key belongs to one address); remove it and add it again to change it.

@@ -6,7 +6,7 @@ Created by Paul Charydczak.
 
 Try it: https://knights-circle.vercel.app
 
-A shared room where several AI models, each with its own role, work on one objective together. It runs in your browser with your own provider keys, a local Ollama or any OpenAI-compatible server, and nothing is sent to a Knights Circle server.
+A shared room where several AI models, each with its own role, work on one objective together. It runs in your browser with your own provider keys, a local Ollama or any OpenAI-compatible server on your computer, and nothing is sent to a Knights Circle server.
 
 ## Run locally
 
@@ -31,12 +31,11 @@ This is a client-side bring-your-own-key design. OpenAI recommends keeping secre
 
 Ollama targets only http://127.0.0.1:11434, requires an installed/running local instance and origin configuration. HTTPS public pages, browser local-network permissions, CORS, and mobile device access require real testing. A phone's loopback is not a desktop's loopback.
 
-**Custom endpoints** (Connections → Custom endpoint) are any server with an OpenAI-compatible API, such as Atomic Chat, LM Studio, llama.cpp or Jan. Add one by base URL, e.g. `http://localhost:1337/v1`, with an API key only if the server wants one.
+**Custom endpoints** (Connections → Custom endpoint) are servers on this computer with an OpenAI-compatible API, such as Atomic Chat, LM Studio, llama.cpp or Jan. Add one by base URL, e.g. `http://localhost:1337/v1`, with an API key only if the server wants one.
 
 - The name and address are remembered in this browser's local storage. The key is not: it stays in the tab like every other key, and is only ever sent to the address it was entered for.
-- Plain `http` works only for `localhost` and `127.0.0.1`. Any other server needs `https`. The server must allow this site's origin (CORS).
-- Models on this computer count as free ($0). Models at any other address count as paid, because their prices aren't known. If a local server forwards to a paid service, the cost cap can't see that.
-- So that you can add any address, the page's `connect-src` allows every `https:` origin and any port on this computer. That is wider than the fixed provider list used before: the CSP no longer limits where a compromised script could send data. `script-src 'self'` still blocks outside and inline scripts.
+- Only `localhost` and `127.0.0.1` are accepted, on any port. The page's `connect-src` allows just those and the fixed provider origins. The server must allow this site's origin (CORS).
+- Its models count as free ($0). If a local server forwards to a paid service, the cost cap can't see that.
 
 Browsers differ here. From the https site, Safari (and every iOS browser, all WebKit) blocks requests to http://127.0.0.1 as mixed content, so local Ollama works only in Chromium browsers and Firefox. Chrome first asks for local network access, and a declined prompt blocks the request. The connection guide detects both cases instead of reporting that Ollama is off. Checked in Safari 26.3.1 and Chrome 156 on macOS (October 2026).
 

@@ -1,4 +1,4 @@
-// Custom endpoints: any OpenAI-compatible server, added by base URL. The name and address are remembered in this browser;
+// Custom endpoints: any OpenAI-compatible server on this computer, added by base URL. The name and address are remembered in this browser;
 // an API key, if the server wants one, stays in the tab's memory like every other provider's.
 export const endpointsKey='collaboration.endpoints.v1';
 const PREFIX='custom:',LOOPBACK=/^(localhost|127\.0\.0\.1)$/;
@@ -10,8 +10,8 @@ export function normalizeBase(input){
   let url;try{url=new URL(text);}catch{throw new Error('That isn’t a valid address. Use a base URL such as http://localhost:1337/v1.');}
   if(!['http:','https:'].includes(url.protocol))throw new Error('The base URL must start with http:// or https://.');
   if(url.username||url.password||url.search||url.hash)throw new Error('Use only the address in the base URL. Put a key in the API key field.');
-  // The page's CSP can't name a private network address, and plain http would send the key and the conversation unencrypted.
-  if(url.protocol==='http:'&&!LOOPBACK.test(url.hostname))throw new Error('Plain http works only for a server on this computer (localhost or 127.0.0.1). Use an https address for any other server.');
+  // The page's CSP allows only this computer, so a script that got into the page still couldn't send data to an address of its choosing.
+  if(!LOOPBACK.test(url.hostname))throw new Error('Custom endpoints work only for a server on this computer (localhost or 127.0.0.1).');
   const path=url.pathname.replace(/\/+$/,'').replace(/\/(models|chat\/completions)$/,'').replace(/\/+$/,'');
   return url.origin+(path||'/v1');
 }
@@ -30,9 +30,9 @@ export function endpointName(id,storage=globalThis.localStorage){return loadEndp
 
 /** Setup steps when the browser can't use a custom endpoint, in the same shape as the Ollama guide. */
 export function endpointGuide(problem,base,origin){
-  const host=new URL(base).host,local=isLoopback(base),again={text:'Then choose Fetch models again.'};
+  const host=new URL(base).host,again={text:'Then choose Fetch models again.'};
   if(problem==='safari')return {title:'Safari can’t connect to this server from this site',intro:'Safari blocks secure (https) pages from reaching apps on your computer over plain http. The server may be running fine.',platformless:true,steps:[{text:'Open this page in Chrome, Edge or Firefox on the same computer:',command:origin},again],notes:['On an iPhone or iPad every browser uses Safari’s engine, and localhost is the device itself, not your computer.']};
   if(problem==='blocked')return {title:'Your browser blocked access to this server',intro:'This site isn’t allowed to reach apps on this computer, so the browser stopped the request.',platformless:true,steps:[{text:'Click the site settings icon to the left of the address bar.'},{text:'Set local network access (and access to apps on this device, if listed) to Allow, then reload the page.'},again],notes:[]};
-  if(problem==='refused')return {title:'The server is running but refusing this site',intro:'It answered, but it doesn’t let this web page read the answer. The server has to allow cross-origin requests (CORS).',platformless:true,steps:[{text:'Turn on CORS in the server’s settings. If it takes a list of allowed origins, add this exact address:',command:origin},...(local?[{text:'For LM Studio, turn on CORS in its server settings, or run:',command:'lms server start --cors'}]:[]),{text:'Restart the server if it asks for that.'},again],notes:['If the server needs an API key, enter it above too. Some servers refuse a request without one in a way that looks like this.']};
-  return {title:`Nothing answered at ${host}`,intro:local?'This page connects to a server on the same computer as this browser.':'Check the address and that the server is reachable from this browser.',platformless:true,steps:[{text:'Start the server in its app, with a model loaded.'},{text:'Check the address and port it shows. The base URL usually ends in /v1.'},...(local?[{text:'If your browser asks to let this site access apps on this device or your local network, choose Allow.'}]:[]),again],notes:[]};
+  if(problem==='refused')return {title:'The server is running but refusing this site',intro:'It answered, but it doesn’t let this web page read the answer. The server has to allow cross-origin requests (CORS).',platformless:true,steps:[{text:'Turn on CORS in the server’s settings. If it takes a list of allowed origins, add this exact address:',command:origin},{text:'For LM Studio, turn on CORS in its server settings, or run:',command:'lms server start --cors'},{text:'Restart the server if it asks for that.'},again],notes:['If the server needs an API key, enter it above too. Some servers refuse a request without one in a way that looks like this.']};
+  return {title:`Nothing answered at ${host}`,intro:'This page connects to a server on the same computer as this browser.',platformless:true,steps:[{text:'Start the server in its app, with a model loaded.'},{text:'Check the address and port it shows. The base URL usually ends in /v1.'},{text:'If your browser asks to let this site access apps on this device or your local network, choose Allow.'},again],notes:[]};
 }
