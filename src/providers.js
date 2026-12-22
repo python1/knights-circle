@@ -1,3 +1,4 @@
+import {isCustom,isLocal,endpointBase,endpointName} from './endpoints.js';
 export const providers = [
   {id:'openrouter',name:'OpenRouter',initial:'OR',description:'One connection, many model families',base:'https://openrouter.ai/api/v1',keyUrl:'https://openrouter.ai/settings/keys'},
   {id:'openai',name:'OpenAI',initial:'O',description:'Connect your own API account',base:'https://api.openai.com/v1',keyUrl:'https://platform.openai.com/api-keys'},
@@ -6,13 +7,14 @@ export const providers = [
   {id:'google',name:'Google',initial:'G',description:'Connect your own API account',base:'https://generativelanguage.googleapis.com/v1beta',keyUrl:'https://aistudio.google.com/app/apikey'},
   {id:'ollama',name:'Ollama',initial:'L',description:'Models running on this device',base:'http://127.0.0.1:11434'},
 ];
+export const providerName=id=>isCustom(id)?endpointName(id):providers.find(p=>p.id===id)?.name||id;
 function config(id,key){
-  const p=providers.find(p=>p.id===id);if(!p)throw new Error('Unknown provider.');
-  if(id!=='ollama' && !key?.trim())throw new Error('Enter an API key first.');
+  const custom=isCustom(id),p=custom?{id,base:endpointBase(id)}:providers.find(p=>p.id===id);if(!p)throw new Error('Unknown provider.');
+  if(id!=='ollama' && !custom && !key?.trim())throw new Error('Enter an API key first.');
   const headers={'Content-Type':'application/json'};
   if(id==='anthropic')Object.assign(headers,{'x-api-key':key,'anthropic-version':'2023-06-01','anthropic-dangerous-direct-browser-access':'true'});
   else if(id==='google')headers['x-goog-api-key']=key;
-  else if(id!=='ollama')headers.Authorization=`Bearer ${key}`;
+  else if(id!=='ollama'&&(!custom||key?.trim()))headers.Authorization=`Bearer ${key}`;
   return {...p,headers};
 }
 export const FREE_BUSY='This free model is busy or out of free requests. Try again later or pick another model.';
@@ -20,15 +22,16 @@ const httpReasons={400:'The provider rejected this request. Try another model or
 export function httpMessage(status){return `${httpReasons[status]||(status>=500?'The provider is having trouble right now. Try again later or pick another model.':'The provider returned an error.')} (HTTP ${status})`;}
 export async function request(url,init,fetcher=fetch){
   let response;
-  try{response=await fetcher(url,{...init,redirect:'error',credentials:'omit',referrerPolicy:'no-referrer'});}catch(e){if(e.name==='AbortError')throw e;throw new Error('Connection failed. Check network access, provider browser support, and local permissions.');}
+  try{response=await fetcher(url,{...init,redirect:'error',credentials:'omit',referrerPolicy:'no-referrer'});}catch(e){if(e.name==='AbortError')throw e;throw Object.assign(new Error('Connection failed. Check network access, provider browser support, and local permissions.'),{network:true});}
   // Never surface provider error bodies: they may contain credentials or prompt data.
   if(!response.ok)throw Object.assign(new Error(httpMessage(response.status)),{status:response.status});
   return response;
 }
 // A refused origin and a stopped server both look like network errors to the page. A no-cors request still
-// completes (with an unreadable response) while Ollama is running, which tells the two apart.
-export async function probeOllama(fetcher=fetch){
-  try{await fetcher(providers.find(p=>p.id==='ollama').base+'/api/version',{mode:'no-cors',credentials:'omit',referrerPolicy:'no-referrer',signal:AbortSignal.timeout(5000)});return 'refused';}catch{return 'offline';}
+// completes (with an unreadable response) while the server is running, which tells the two apart.
+export const probeOllama=(fetcher=fetch)=>probe(providers.find(p=>p.id==='ollama').base+'/api/version',fetcher);
+export async function probe(url,fetcher=fetch){
+  try{await fetcher(url,{mode:'no-cors',credentials:'omit',referrerPolicy:'no-referrer',signal:AbortSignal.timeout(5000)});return 'refused';}catch{return 'offline';}
 }
 // $0 only when every listed price is exactly zero and there are no conditional price overrides; routers' negative
 // "variable" prices and anything unparseable count as paid.
@@ -48,8 +51,17 @@ export function pickDefault(models,preferred=[]){
     ||models.find(m=>m.free&&m.chat!==false&&m.reasoning?.mandatory!==true&&m.id!=='openrouter/free')
     ||models.find(m=>m.free&&m.chat!==false)||models.find(m=>m.chat!==false)||models[0];
 }
+// A custom endpoint's failures are usually its address or its key, so say which.
+async function customCatalog(p,key,signal,fetcher){
+  const wrong=`This address answered, but not with a model list. Check the base URL (${p.base}). It usually ends in /v1.`;let data;
+  try{data=await(await request(p.base+'/models',{headers:p.headers,signal},fetcher)).json();}
+  catch(e){if(e.status===404||e instanceof SyntaxError)throw Object.assign(new Error(wrong),{status:e.status||200});if([401,403].includes(e.status)&&!key?.trim())throw Object.assign(new Error(`This server needs an API key. Enter it and fetch again. (HTTP ${e.status})`),{status:e.status});throw e;}
+  // Together AI returns the list itself, not wrapped in data.
+  const rows=Array.isArray(data)?data:data?.data;if(!Array.isArray(rows))throw Object.assign(new Error(wrong),{status:200});
+  return rows.filter(m=>typeof m?.id==='string'&&m.id).map(m=>({id:m.id,name:m.id,free:isLocal(p.id),chat:chatModel(p.id,m)&&!/^(embedding|image|audio|video|moderation|rerank|transcribe)$/.test(m.type)})).sort((a,b)=>a.id.localeCompare(b.id));
+}
 export async function listModels(id,key,signal,fetcher=fetch){
-  const p=config(id,key);const result=[];let next='';
+  const p=config(id,key);if(isCustom(id))return customCatalog(p,key,signal,fetcher);const result=[];let next='';
   for(let page=0;page<20;page++){
     const url=new URL(p.base+(id==='ollama'?'/api/tags':'/models'));
     if(next)url.searchParams.set(id==='anthropic'?'after_id':'pageToken',next);
@@ -95,22 +107,26 @@ export function reasoningControl(info){
   if(r.mandatory===false)return {enabled:false};
   return {effort:Array.isArray(r.supported_efforts)?r.supported_efforts.filter(e=>e!=='none').at(-1)||'low':'low'};
 }
+// Mistral's reasoning models send content as a list: {type:'thinking',thinking:[{type:'text',text}]} and {type:'text',text}.
+function chunkText(parts,type){return Array.isArray(parts)?parts.filter(c=>c?.type===type).map(c=>type==='text'?c.text||'':typeof c.thinking==='string'?c.thinking:chunkText(c.thinking,'text')||'').join(''):undefined;}
 export async function* generate({provider:id,key,model,messages,system='',signal,maxTokens=256,info},fetcher=fetch){
   if(!model)throw new Error('Choose a model.');
   const p=config(id,key);let path='/chat/completions',body={model,messages:[...(system?[{role:'system',content:system}]:[]),...messages],stream:true};
   if(id==='anthropic'){path='/messages';body={model,system,messages,max_tokens:maxTokens,stream:true};}
   else if(id==='google'){path=`/models/${encodeURIComponent(model)}:streamGenerateContent?alt=sse`;body={systemInstruction:{parts:[{text:system||'Respond helpfully.'}]},contents:messages.map(m=>({role:m.role==='assistant'?'model':'user',parts:[{text:m.content}]})),generationConfig:{maxOutputTokens:maxTokens}};}
   else if(id==='ollama'){path='/api/chat';body.options={num_predict:maxTokens};if(await ollamaThinks(p,model,signal,fetcher))body.think=false;}
-  else {body[id==='openai'?'max_completion_tokens':'max_tokens']=maxTokens;body.stream_options={include_usage:true};if(id==='openrouter'){const reasoning=reasoningControl(info);if(reasoning)body.reasoning=reasoning;}}
-  const free=!!info?.free&&id!=='ollama';let response,said=false;
+  else {body[id==='openai'?'max_completion_tokens':'max_tokens']=maxTokens;// Mistral reports usage in its last chunk without being asked, so stream_options isn't sent to it.
+    if(!(isCustom(id)&&new URL(p.base).hostname==='api.mistral.ai'))body.stream_options={include_usage:true};if(id==='openrouter'){const reasoning=reasoningControl(info);if(reasoning)body.reasoning=reasoning;}}
+  const free=!!info?.free&&!isLocal(id);let response,said=false;
   try{response=await request(p.base+path,{method:'POST',headers:p.headers,body:JSON.stringify(body),signal},fetcher);}catch(e){if(free&&e.status===429)throw Object.assign(new Error(FREE_BUSY),{status:429});throw e;}
   let terminal=false;
   for await(const data of records(response.body,id==='ollama')){
     if(data.__done||data.type==='message_stop'||data.done||data.choices?.some(c=>c.finish_reason)||data.candidates?.some(c=>c.finishReason))terminal=true;
     if(data.error||data.type==='error')throw new Error(free&&[data.error?.code,data.error?.status].includes(429)?FREE_BUSY:'The provider stopped this reply with an error. Try again or pick another model.');
-    const text=id==='anthropic'?data.delta?.text:id==='google'?data.candidates?.[0]?.content?.parts?.filter(p=>!p.thought).map(p=>p.text||'').join(''):id==='ollama'?data.message?.content:data.choices?.[0]?.delta?.content;
+    const parts=data.choices?.[0]?.delta?.content;
+    const text=id==='anthropic'?data.delta?.text:id==='google'?data.candidates?.[0]?.content?.parts?.filter(p=>!p.thought).map(p=>p.text||'').join(''):id==='ollama'?data.message?.content:typeof parts==='string'?parts:chunkText(parts,'text');
     const usage=id==='google'?data.usageMetadata:id==='ollama'&&data.done?{input_tokens:data.prompt_eval_count,output_tokens:data.eval_count}:data.usage||data.message?.usage;
-    const reasoning=id==='ollama'?data.message?.thinking:id==='openrouter'?data.choices?.[0]?.delta?.reasoning:undefined;
+    const reasoning=id==='ollama'?data.message?.thinking:id==='openrouter'?data.choices?.[0]?.delta?.reasoning:isCustom(id)?data.choices?.[0]?.delta?.reasoning_content||data.choices?.[0]?.delta?.reasoning||chunkText(parts,'thinking'):undefined;
     if(reasoning||text)said=true;if(reasoning)yield {reasoning};if(text)yield {text};if(usage&&Object.values(usage).some(v=>v!==undefined))yield {usage};
   }
   if(free&&!said)throw new Error(FREE_BUSY);
