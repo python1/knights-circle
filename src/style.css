@@ -390,3 +390,12 @@ input:not([type=checkbox]):not([type=file]),textarea,select{border-radius:var(--
 .plan-run{margin:12px 0 4px;padding:10px 12px;border-left:3px solid var(--line-strong);background:var(--surface)}.plan-run.is-failed{border-left-color:var(--red)}.plan-run.is-applied,.plan-run.is-diff_ready{border-left-color:var(--amber)}.plan-state{margin:0 0 6px;font-size:13px;font-weight:600}.plan-progress{margin:0;font-family:var(--mono);font-size:13px;overflow-wrap:anywhere}.plan-failed{color:var(--red);font-size:14px}.plan-summary{white-space:pre-wrap;overflow-wrap:anywhere;font-size:14px}
 .plan-diff{max-height:420px;overflow:auto;margin:6px 0 10px;padding:10px;font-family:var(--mono);font-size:12px;line-height:1.45;background:var(--bg);border:1px solid var(--line);white-space:pre}.plan-diff .d-add{color:var(--green)}.plan-diff .d-del{color:var(--red)}.plan-diff .d-hunk{color:var(--muted)}.plan-diff .d-file{font-weight:700}
 .message.system-note{opacity:.92;font-size:14px}.message.system-note p{margin:4px 0 0}.approver-help{margin:10px 0}.approver-help summary{cursor:pointer}
+/* Chat: a room's conversation panel with one model in it. */
+#chat-transcript{min-height:min(320px,40dvh);max-height:min(680px,62dvh);overflow:auto;flex:1;padding-right:4px}
+#chat-form{border-top:1px solid var(--line);margin-top:18px}
+#chat-text{border-radius:var(--round)}
+#chat-notice{font-size:13px;color:var(--amber-text);margin:10px 0 0}#chat-notice:empty{display:none}
+.conversation-bar .export-actions{margin:0}
+#endpoint-url[readonly]{color:var(--muted);background:var(--panel)}
+.provider-icon.custom{color:var(--amber-text)}
+.provider-card p{overflow-wrap:anywhere}

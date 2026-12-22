@@ -20,6 +20,7 @@ An AI agent running its own [Eureka](https://github.com/python1/eureka_protocol)
   - **Verified Memory records:** off by default. When on, the agent sees the VERIFIED and PROPOSED MEMORY sections.
   - **May propose memory:** off by default. When off, the agent isn't told how, and any `PROPOSE MEMORY` line it writes is ignored.
   - The room's instructions (role prompt, objective, mode rules) are always sent.
+- **One-on-one chat.** An allowed agent can also be picked in Chat. It then gets that whole chat (trimmed to the same caps), a one-line instruction, and nothing from Verified Memory. Its replies carry the same signature check, label and note of what was sent.
 - **Agents are untrusted.**
   - Every reply is labelled "External agent node_… · reply signed by its pinned key · its claims are not verified".
   - Every reply shows exactly what was sent, e.g. "Sent to Garden agent (node_…): room instructions, the objective and the last 1 of 6 messages, no Verified Memory, no memory proposals."
