@@ -43,7 +43,7 @@ Browsers differ here. From the https site, Safari (and every iOS browser, all We
 
 - **Provider connections:** model catalogs, custom OpenAI-compatible endpoints, OpenRouter sign-in (PKCE), your own keys, streaming.
 - **Rooms:** roles, one shared transcript, pause and redirect, and four modes: round-robin, moderator-led, debate → summary, and brainstorm.
-- **Chat:** a one-on-one chat with a single model from any connected provider, or an allowed external agent, with streaming, a cost cap and Markdown export. Chats stay in the tab and are not saved.
+- **Chat:** a one-on-one chat with a single model from any connected provider, or an allowed external agent, with streaming, a cost cap and Markdown export. Chats are saved in this browser (IndexedDB) and listed under History, where you can open, rename and delete them, clear them all, or turn saving off.
 - **Memory and cost controls:** saved rooms with search, per-room cost allocation, and repetition limits.
 - **Export and sharing:** Markdown and PDF export, read-only snapshot links, and an installable offline shell.
 - **Verified Memory:** signed packs checked in the browser, labelled proposals, and export for offline signing (`docs/verified-memory.md`).
@@ -51,7 +51,7 @@ Browsers differ here. From the https site, Safari (and every iOS browser, all We
 
 ## Limits
 
-- **Your data:** saved rooms are plain text in this browser's local storage. They are not synced or backed up, and the browser can evict them, so export what matters. API keys are never saved.
+- **Your data:** saved rooms (local storage) and chat history (IndexedDB) are unencrypted in this browser. They are not synced or backed up, and the browser can evict them, so export what matters. API keys are never saved. Continuing a saved chat sends its messages to that chat's model again, as any chat does.
 - **Cost controls:** a room's cost cap limits what the app allocates per request. It is not a provider billing guarantee, so also set limits with each provider.
 - **Context and repetition:** every turn sends the whole transcript, which can exceed a model's context limit. Repetition detection catches identical replies only.
 - **Prompt injection:** models see each other's replies. Labelling reduces prompt injection but cannot prevent it, so don't put secrets in room prompts.

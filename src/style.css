@@ -399,3 +399,26 @@ input:not([type=checkbox]):not([type=file]),textarea,select{border-radius:var(--
 #endpoint-url[readonly]{color:var(--muted);background:var(--panel)}
 .provider-icon.custom{color:var(--amber-text)}
 .provider-card p{overflow-wrap:anywhere}
+/* Chat history: past chats beside the open one. */
+.history-panel{margin:0}
+.history-panel>summary{min-height:44px;padding:8px 0}
+.history-panel .saved-title{display:inline-flex;margin:0 0 0 4px;font-weight:800;color:#f5f7fb}
+.saved-toolbar label.switch{margin:4px 0 0;font-weight:650}
+.switch input[role=switch]{appearance:none;flex:none;position:relative;width:44px;height:24px;margin:0;padding:0;border:1px solid var(--line-strong);border-radius:999px;background:var(--bg);cursor:pointer;transition:background .15s}
+.switch input[role=switch]:before{content:'';position:absolute;top:3px;left:3px;width:16px;height:16px;border-radius:50%;background:var(--muted);transition:transform .15s}
+.switch input[role=switch]:checked{background:var(--amber);border-color:var(--amber)}
+.switch input[role=switch]:checked:before{transform:translateX(20px);background:var(--amber-ink)}
+#history-list{display:grid;gap:8px;max-height:min(360px,45dvh);overflow:auto}
+.history-row{display:flex;min-width:0;border:1px solid var(--line-strong);border-radius:var(--round-s);background:var(--panel);overflow:hidden}
+.history-row.is-current{border-color:var(--amber);background:var(--raise)}
+.history-row button{clip-path:none;border:0;background:none;min-width:44px;padding:0;color:var(--muted)}
+.history-row button:hover{background:var(--raise);color:var(--text)}
+.history-row .history-open{flex:1;min-width:0;padding:10px 4px 10px 14px;text-align:left}
+.history-open strong,.history-open small{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.history-open strong{font-size:13px;color:var(--text)}
+.history-row.is-current strong{color:var(--amber-text)}
+.history-open small{margin-top:4px;font:500 11px var(--mono);color:var(--muted)}
+.history-row .history-delete:hover,.history-row .history-delete:focus-visible{color:var(--red);background:var(--red-bg)}
+#history-status:empty{display:none}
+#rename-dialog .leave-actions{margin-top:16px}
+@media(prefers-reduced-motion:reduce){.switch input[role=switch]:before{transition:none}}
